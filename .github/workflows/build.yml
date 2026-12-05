@@ -1,0 +1,101 @@
+name: Build GNU-ISAAC ISO
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, master ]
+
+jobs:
+  build-iso:
+    runs-on: ubuntu-latest
+    container:
+      image: debian:bookworm
+      options: --privileged
+    steps:
+      - name: Install Build Tools
+        run: |
+          apt-get update
+          apt-get install -y live-build debootstrap squashfs-tools xorriso isolinux syslinux-common grub-pc-bin grub-efi-amd64-bin mtools dosfstools wget
+
+      - name: Configure GNU/ISAAC OS
+        run: |
+          mkdir -p /build && cd /build
+          lb config --distribution bookworm --archive-areas "main contrib non-free non-free-firmware" --architectures amd64 --binary-images iso-hybrid --debian-installer false --apt-indices false --iso-application "GNU/ISAAC XFCE OS" --iso-volume "GNU_ISAAC"
+
+          mkdir -p config/package-lists
+          printf "xfce4\nxfce4-terminal\nthunar\nnetwork-manager-gnome\nxorg\ndbus-x11\nxinit\nopenbox\ncalamares\ncalamares-settings-debian\nnvidia-driver\nfirmware-misc-nonfree\npipewire\npipewire-pulse\nwireplumber\npavucontrol\nalsa-utils\nfirmware-sof-signed\ngamemode\nwine\nvulkan-tools\nmesa-vulkan-drivers\nlibreoffice\nlibreoffice-l10n-tr\ngimp\nvlc\nnetwork-manager\nsudo\nwget\nfirefox-esr\nchromium\nfirmware-iwlwifi\nfirmware-realtek\n" > config/package-lists/custom.list.chroot
+
+          mkdir -p config/includes.chroot/usr/share/backgrounds/gnu
+          wget -q -O config/includes.chroot/usr/share/backgrounds/gnu/gnu-1.png "https://gnu.org" || true
+          wget -q -O config/includes.chroot/usr/share/backgrounds/gnu/gnu-2.jpg "https://gnu.org" || true
+
+          mkdir -p config/includes.chroot/etc/xdg/xfce4/xfconf/xfce-perchannel-xml
+          cat << 'XFCEBG' > config/includes.chroot/etc/xdg/xfce4/xfconf/xfce-perchannel-xml/xfce4-desktop.xml
+          <?xml version="1.0" encoding="UTF-8"?>
+          <channel name="xfce4-desktop" version="1.0">
+            <property name="backdrop" type="empty">
+              <property name="screen0" type="empty">
+                <property name="monitor0" type="empty">
+                  <property name="workspace0" type="empty">
+                    <property name="color-style" type="int" value="0"/>
+                    <property name="image-style" type="int" value="5"/>
+                    <property name="last-image" type="string" value="/usr/share/backgrounds/gnu/gnu-1.png"/>
+                  </property>
+                </property>
+              </property>
+            </property>
+          </channel>
+          XFCEBG
+
+          mkdir -p config/hooks/normal
+          cat << 'HOOK1' > config/hooks/normal/01-setup.hook.chroot
+          #!/bin/sh
+          set -e
+          dpkg --add-architecture i386
+          apt-get update
+          wget -q -O /tmp/zoom_amd64.deb https://zoom.us || true
+          apt-get install -y /tmp/zoom_amd64.deb steam-installer mesa-vulkan-drivers:i386 libgl1-mesa-dri:i386 || true
+          rm -f /tmp/zoom_amd64.deb
+          mkdir -p /etc/X11
+          printf "allowed_users=anybody\nneeds_root_rights=yes\n" > /etc/X11/Xwrapper.config
+          echo "GNU/ISAAC" > /etc/hostname
+          sed -i 's/Debian/GNU\/ISAAC/g' /etc/os-release || true
+          rm -rf /usr/share/images/desktop-base/* /usr/share/backgrounds/xfce/* 2>/dev/null || true
+          cp /usr/share/backgrounds/gnu/* /usr/share/backgrounds/xfce/ 2>/dev/null || true
+          HOOK1
+
+          cat << 'HOOK2' > config/hooks/normal/02-startxfce.hook.chroot
+          #!/bin/sh
+          printf "#!/bin/bash\nexec startx /usr/bin/startxfce4\n" > /usr/local/bin/startXFCE
+          chmod +x /usr/local/bin/startXFCE
+          ln -sf /usr/local/bin/startXFCE /usr/local/bin/startKDE
+          HOOK2
+
+          cat << 'HOOK3' > config/hooks/normal/03-boot.hook.chroot
+          #!/bin/sh
+          systemctl set-default multi-user.target
+          echo "user ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/live-user
+          chmod 440 /etc/sudoers.d/live-user
+          mkdir -p /etc/systemd/system/getty@tty1.service.d
+          printf "[Service]\nExecStart=\nExecStart=-/sbin/agetty --autologin user --noclear %%I \$TERM\n" > /etc/systemd/system/getty@tty1.service.d/override.conf
+          printf 'if [ -z "$DISPLAY" ] && [ "$(tty)" = "/dev/tty1" ] && [ -d /run/live/medium ]; then\n    exec startx /usr/bin/openbox-session\nfi\n' > /etc/skel/.bash_profile
+          mkdir -p /etc/skel/.config/openbox
+          printf "sudo -E calamares &\n" > /etc/skel/.config/openbox/autostart
+          chmod +x /etc/skel/.config/openbox/autostart
+          HOOK3
+
+          chmod +x config/hooks/normal/*.hook.chroot
+
+      - name: Build ISO
+        run: |
+          cd /build
+          lb build
+          mv *.iso "${GITHUB_WORKSPACE}/GNU-ISAAC.iso"
+          ls -lh "${GITHUB_WORKSPACE}/GNU-ISAAC.iso"
+
+      - name: Upload GNU-ISAAC ISO
+        uses: actions/upload-artifact@v4
+        with:
+          name: GNU-ISAAC-ISO
+          path: GNU-ISAAC.iso
+          retention-days: 7
