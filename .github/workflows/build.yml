@@ -18,7 +18,7 @@ jobs:
       - name: Install Build Tools
         run: |
           apt-get update
-          apt-get install -y live-build debootstrap squashfs-tools xorriso isolinux syslinux-common grub-pc-bin grub-efi-amd64-bin mtools dosfstools wget
+          apt-get install -y live-build debootstrap squashfs-tools xorriso isolinux syslinux-common grub-pc-bin grub-efi-amd64-bin mtools dosfstools wget curl
 
       - name: Configure GNU/ISAAC OS
         run: |
@@ -98,6 +98,7 @@ jobs:
 
       - name: Parcala ve Kalici Release Olustur
         run: |
+          cd "${GITHUB_WORKSPACE}"
           split -b 1900M GNU-ISAAC.iso GNU-ISAAC.iso.part-
           ls -lh GNU-ISAAC.iso.part-*
 
@@ -106,6 +107,9 @@ jobs:
         with:
           tag_name: v1.0-iso
           name: GNU-ISAAC OS v1.0
-          files: GNU-ISAAC.iso.part-*
+          draft: false
+          prerelease: false
+          files: |
+            GNU-ISAAC.iso.part-*
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
