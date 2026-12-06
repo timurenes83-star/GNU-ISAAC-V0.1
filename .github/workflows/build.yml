@@ -5,6 +5,9 @@ on:
   push:
     branches: [ main, master ]
 
+permissions:
+  contents: write
+
 jobs:
   build-iso:
     runs-on: ubuntu-latest
@@ -93,9 +96,16 @@ jobs:
           mv *.iso "${GITHUB_WORKSPACE}/GNU-ISAAC.iso"
           ls -lh "${GITHUB_WORKSPACE}/GNU-ISAAC.iso"
 
-      - name: Upload GNU-ISAAC ISO
-        uses: actions/upload-artifact@v4
+      - name: Parcala ve Kalici Release Olustur
+        run: |
+          split -b 1900M GNU-ISAAC.iso GNU-ISAAC.iso.part-
+          ls -lh GNU-ISAAC.iso.part-*
+
+      - name: GitHub Releases Yukle
+        uses: softprops/action-gh-release@v2
         with:
-          name: GNU-ISAAC-ISO
-          path: GNU-ISAAC.iso
-          retention-days: 7
+          tag_name: v1.0-iso
+          name: GNU-ISAAC OS v1.0
+          files: GNU-ISAAC.iso.part-*
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
